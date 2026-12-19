@@ -1,1 +1,37 @@
-# Plano-de-Contratacoes-Tapirai
+# Mesa do PCA 2027 – Prefeitura Municipal de Tapiraí (UASG 987171)
+
+Aplicativo local para elaborar o Plano de Contratações Anual 2027 no layout do TCE-SP,
+com busca de códigos CATMAT/CATSER na API de dados abertos do compras.gov.br.
+
+## Como rodar
+```
+npm start          # Node 18 ou mais novo, sem dependências
+```
+Abra http://localhost:3000 (mude com `PORT=4000 npm start`). Para outras pessoas da rede usarem,
+acesse pelo IP do computador que roda o servidor.
+
+## O que faz
+- **Lançamentos**: criar, editar e excluir. Cada lançamento se desdobra em itens com código, grupo/classe, PDM, quantidade, valor unitário e data.
+- **Buscar no catálogo**: no item, o botão abre a busca (CATSER por nome do serviço; CATMAT por PDM e depois item). Digitar um código também consulta a API e preenche o resto.
+- **Painel interativo**: calculado sempre a partir dos lançamentos. Clicar em KPI, natureza, unidade, mês ou grupo filtra a tela seguinte.
+- **PCA consolidado**: alertas de pendência, prévia e download do CSV no layout do TCE-SP (20 colunas, `;`, UTF-8 com BOM). Respeita os filtros do painel.
+- **Backup**: exportar/restaurar JSON na tela PCA consolidado.
+
+## Estrutura
+- `server.js` – servidor HTTP, persistência e proxy do catálogo.
+- `public/` – interface (`index.html`, `app.js`, `styles.css`).
+- `data/seed.json` – dados iniciais (197 lançamentos, R$ 35.240.000). `data/state.json` é criado ao salvar (apague para voltar ao seed).
+- `data/cache-*.json` – cópia local do catálogo (validade 30 dias).
+- `test/` – `npm test` roda o servidor contra uma API falsa do catálogo.
+
+## Como o catálogo funciona
+O servidor consulta `https://dadosabertos.compras.gov.br` (variável `CATALOGO_URL` muda a origem). Ele existe
+como proxy porque a chamada direta do navegador pode ser bloqueada por CORS (não foi testado).
+A API não filtrou texto de forma confiável (`descricaoItem=cadeira` retornou 0), então o servidor baixa uma vez
+a lista de serviços e a de PDMs de material, guarda em cache e filtra localmente. Itens de material são buscados por PDM.
+A primeira busca pode demorar alguns minutos.
+
+## Pontos a verificar
+- **A API real não foi testada de ponta a ponta neste pacote**: só por consultas pontuais; o servidor foi testado com API falsa. Se algo falhar, veja a mensagem na janela de busca e os endpoints em `server.js`.
+- Convenção do TCE (do CSV de exemplo): material usa a **classe** como classificação superior; serviço usa o **grupo**.
+- Datas desejadas das obras são sugestões. Códigos CATSER de transporte escolar/universitário e iluminação pública ainda não foram localizados; nenhum código CATMAT está confirmado.
