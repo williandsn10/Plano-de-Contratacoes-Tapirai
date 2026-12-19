@@ -166,7 +166,8 @@ const server = http.createServer(async (req, res) => {
       const it = await readBody(req);
       if (!it || typeof it !== 'object' || it.id !== m[1]) return send(res, 400, { erro: 'Corpo inválido' });
       const i = state.items.findIndex(x => x.id === it.id);
-      if (i >= 0) state.items[i] = it; else state.items.push(it);
+      const pos = Number(u.searchParams.get('pos')); // ?pos=N recoloca um lançamento excluído no lugar original (Desfazer)
+      if (i >= 0) state.items[i] = it; else if (Number.isInteger(pos) && pos >= 0 && pos < state.items.length) state.items.splice(pos, 0, it); else state.items.push(it);
       state.rev++; saveState(); return send(res, 200, { rev: state.rev });
     }
     if (m && req.method === 'DELETE') {

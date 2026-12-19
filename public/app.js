@@ -197,17 +197,29 @@ async function delItems(ids) {
   const its = ids.map(find).filter(Boolean); if (!its.length) return;
   const tot = its.reduce((s, i) => s + i.valor, 0);
   const q = its.length === 1 ? `Excluir o lançamento "${its[0].acao || 'sem nome'}" (${money(its[0].valor)})?` : `Excluir ${its.length} lançamentos, somando ${money(tot)}?`;
-  if (!confirm(q + '\n\nA exclusão vale para todos que usam o sistema e não pode ser desfeita aqui. Para poder voltar atrás, faça antes um backup na tela PCA consolidado.')) return;
-  let ok = 0, err = '';
+  if (!confirm(q + '\n\nA exclusão vale para todos que usam o sistema. Logo depois aparece o botão Desfazer por alguns segundos.')) return;
+  const pos = new Map(ITEMS.map((it, i) => [it.id, i])), gone = [];
+  let err = '';
   for (const it of its) {
     clearTimeout(timers[it.id]); pending.delete(it.id); // um salvamento pendente recriaria o lançamento
-    try { await api('/api/items/' + it.id, { method: 'DELETE' }); ok++; ITEMS = ITEMS.filter(i => i.id !== it.id); checked.delete(it.id); }
+    try { await api('/api/items/' + it.id, { method: 'DELETE' }); gone.push({ it, i: pos.get(it.id) }); ITEMS = ITEMS.filter(i => i.id !== it.id); checked.delete(it.id); }
     catch (e) { err = e.message; break; }
   }
   if (sel && !find(sel)) closeDrawer();
   if (!pending.size) setSync('Salvo no servidor', true);
   refreshAll();
-  toast(err ? `${ok} excluído(s). Erro ao excluir os demais: ${err}` : ok === 1 ? 'Lançamento excluído' : `${ok} lançamentos excluídos`);
+  const ok = gone.length, undo = ok ? () => undelete(gone) : null;
+  toast(err ? `${ok} excluído(s). Erro ao excluir os demais: ${err}` : ok === 1 ? 'Lançamento excluído' : `${ok} lançamentos excluídos`, undo);
+}
+async function undelete(gone) { // devolve na posição original (a ordem define a numeração do CSV)
+  let ok = 0, err = '';
+  for (const { it, i } of [...gone].sort((a, b) => a.i - b.i)) {
+    if (find(it.id)) { ok++; continue; }
+    try { await api(`/api/items/${it.id}?pos=${i}`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(it) }); ITEMS.splice(Math.min(i, ITEMS.length), 0, it); ok++; }
+    catch (e) { err = e.message; break; }
+  }
+  refreshAll();
+  toast(err ? `${ok} restaurado(s). Erro ao restaurar os demais: ${err}. Use o backup, se tiver.` : ok === 1 ? 'Lançamento restaurado' : `${ok} lançamentos restaurados`);
 }
 function newItem() {
   const it = { id: 'n' + Date.now().toString(36), pid: null, tipo: 'custeio', unidade: '', acao: '', acod: '', nat: '3.3.90.30', natn: NAT['3.3.90.30'][0], cat: NAT['3.3.90.30'][1], valor: 0, fichas: '', q: '', sug: [], st: 'A definir', resp: '', lin: [] };
@@ -424,7 +436,15 @@ function renderPCA() {
   <div class="card" style="margin-top:14px"><h3>Prévia do CSV</h3><pre class="csv" id="csvp"></pre></div>`;
   $('#csvp').textContent = csvText().split('\r\n').slice(0, 8).join('\n');
 }
-function toast(t) { const m = $('#msg'); m.textContent = t; m.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => m.style.display = 'none', 3200); }
+function toast(t, undo) { // com undo, mostra o botão Desfazer por 12 s (pausa com o mouse em cima)
+  const m = $('#msg'); m.textContent = t; toast.undo = undo || null; toast.ms = undo ? 12000 : 3200;
+  if (undo) { const b = document.createElement('button'); b.className = 'btn s'; b.dataset.undo = ''; b.textContent = 'Desfazer'; m.append(' ', b); }
+  m.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(hideToast, toast.ms);
+}
+function hideToast() { $('#msg').style.display = 'none'; toast.undo = null; }
+$('#msg').addEventListener('mouseenter', () => { if (toast.undo) clearTimeout(toast.t); });
+$('#msg').addEventListener('mouseleave', () => { if (toast.undo) { clearTimeout(toast.t); toast.t = setTimeout(hideToast, 4000); } });
+$('#msg').addEventListener('click', e => { if (!e.target.closest('[data-undo]') || !toast.undo) return; const f = toast.undo; clearTimeout(toast.t); hideToast(); f(); });
 async function copyText(t) { try { await navigator.clipboard.writeText(t); toast('Copiado'); } catch (e) { toast('Não foi possível copiar'); } }
 function download(name, text, type) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); }
 document.addEventListener('change', async e => {

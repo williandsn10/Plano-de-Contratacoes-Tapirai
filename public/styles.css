@@ -99,7 +99,7 @@ label{display:block;font-size:11px;text-transform:uppercase;letter-spacing:.06em
 .al{display:flex;gap:10px;align-items:center;border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:var(--panel)}
 .al b{font:600 18px var(--f-display);min-width:34px} .al.z b{color:var(--good)} .al:not(.z) b{color:var(--warn)}
 pre.csv{margin:0;max-height:260px;overflow:auto;font:12px/1.5 var(--f-mono);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:12px;white-space:pre}
-.msg{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:var(--panel2);border:1px solid var(--accent);border-radius:10px;padding:10px 16px;z-index:40;display:none}
+.msg{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:var(--panel2);border:1px solid var(--accent);border-radius:10px;padding:10px 16px;z-index:40;display:none;box-shadow:0 10px 30px rgba(0,0,0,.45)} .msg [data-undo]{margin-left:10px;border-color:var(--accent);color:var(--accent)}
 .cat-row{display:grid;grid-template-columns:70px 1fr 160px auto;gap:12px;align-items:center;padding:10px 12px;border-bottom:1px solid var(--line)}
 
 .work{display:flex;flex-direction:column;min-height:0;min-width:0;overflow:hidden}
