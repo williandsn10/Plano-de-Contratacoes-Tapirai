@@ -22,6 +22,7 @@ const mock = require('./mock-api');
     [, st] = await j('/api/state'); assert.equal(st.items.length, 198); assert.equal(st.items.find(x => x.id === it.id).valor, 123);
     await j('/api/items/nteste', { method: 'DELETE' }); [, st] = await j('/api/state'); assert.equal(st.items.length, 197);
     let r; [s, r] = await j('/api/catalogo/pdm?q=cadeira'); assert.equal(s, 200); assert.equal(r.total, 2, 'paginação do PDM');
+    [s, r] = await j('/api/catalogo/pdm?q=cadeira%20escritorio'); assert.equal(r.resultado[0].codigoPdm, 313, 'nome do PDM com todas as palavras vem primeiro');
     [s, r] = await j('/api/catalogo/material?pdm=313&q=couro'); assert.equal(r.total, 1); assert.equal(r.resultado[0].codigoItem, 206504);
     [s, r] = await j('/api/catalogo/servico?q=limpeza'); assert.equal(r.resultado[0].codigoServico, 14672);
     [s, r] = await j('/api/catalogo/codigo?tipo=CATSER&codigo=14672'); assert.equal(r.grupo, 853); assert.equal(r.descricao, 'Limpeza urbana');

@@ -35,6 +35,10 @@ function saveState() {
 const norm = s => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const tokens = q => norm(q).split(/\s+/).filter(Boolean);
 const matches = (hay, toks) => { const h = norm(hay); return toks.every(t => h.includes(t)); };
+// Ordena pelo nome: igual à busca > contém todas as palavras > começa pela primeira palavra > ordem alfabética.
+// Sem isso, "cadeira escritorio" trazia antes as cadeiras cuja CLASSE é "mobiliário para escritório".
+const rank = (name, toks) => { const n = norm(name); return (n === toks.join(' ') ? 4 : 0) + (toks.every(t => n.includes(t)) ? 2 : 0) + (n.startsWith(toks[0] || '~') ? 1 : 0); };
+const byRank = (toks, key) => (a, b) => rank(b[key], toks) - rank(a[key], toks) || String(a[key]).localeCompare(String(b[key]));
 
 async function cget(pathAndQuery) {
   let last;
@@ -108,7 +112,7 @@ async function catalogo(pathname, q, res) {
     const toks = tokens(q.get('q'));
     const all = await ensure('pdm');
     const r = all.filter(x => matches(`${x.nomePdm} ${x.nomeClasse} ${x.nomeGrupo} ${x.codigoPdm} ${x.codigoClasse}`, toks));
-    r.sort((a, b) => Number(norm(b.nomePdm).startsWith(toks[0] || '~')) - Number(norm(a.nomePdm).startsWith(toks[0] || '~')) || a.nomePdm.localeCompare(b.nomePdm));
+    r.sort(byRank(toks, 'nomePdm'));
     return send(res, 200, { total: r.length, resultado: r.slice(0, lim) });
   }
   if (pathname === '/api/catalogo/material') {
@@ -121,7 +125,7 @@ async function catalogo(pathname, q, res) {
     const toks = tokens(q.get('q'));
     const all = await ensure('servico');
     const r = all.filter(x => matches(`${x.nomeServico} ${x.nomeGrupo} ${x.codigoServico} ${x.codigoGrupo}`, toks));
-    r.sort((a, b) => Number(norm(b.nomeServico).startsWith(toks[0] || '~')) - Number(norm(a.nomeServico).startsWith(toks[0] || '~')) || a.nomeServico.localeCompare(b.nomeServico));
+    r.sort(byRank(toks, 'nomeServico'));
     return send(res, 200, { total: r.length, resultado: r.slice(0, lim) });
   }
   if (pathname === '/api/catalogo/codigo') {

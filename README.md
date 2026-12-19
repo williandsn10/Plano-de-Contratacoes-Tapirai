@@ -29,9 +29,10 @@ O servidor consulta `https://dadosabertos.compras.gov.br` (variável `CATALOGO_U
 como proxy porque a chamada direta do navegador pode ser bloqueada por CORS (não foi testado).
 A API não filtrou texto de forma confiável (`descricaoItem=cadeira` retornou 0), então o servidor baixa uma vez
 a lista de serviços e a de PDMs de material, guarda em cache e filtra localmente. Itens de material são buscados por PDM.
-A primeira busca pode demorar alguns minutos.
+A primeira busca pode demorar (no teste, de 11 a 14 s por catálogo; numa conexão lenta, mais).
 
 ## Pontos a verificar
-- **A API real não foi testada de ponta a ponta neste pacote**: só por consultas pontuais; o servidor foi testado com API falsa. Se algo falhar, veja a mensagem na janela de busca e os endpoints em `server.js`.
+- **API real testada de ponta a ponta em 19/12/2026**: busca de serviços (3.029 ativos) e de PDMs de material (15.020 ativos), itens por PDM, consulta por código e código inexistente (404), pelo servidor e pela janela de busca no navegador. A primeira busca de cada catálogo levou de 11 a 14 s para montar a cópia local; as seguintes são imediatas. Se algo falhar, veja a mensagem na janela de busca e os endpoints em `server.js`.
+- Os 8 códigos CATSER usados em `data/seed.json` e os 6 atalhos da tela Catálogo foram conferidos na API na mesma data: todos existem, estão ativos e o grupo bate.
 - Convenção do TCE (do CSV de exemplo): material usa a **classe** como classificação superior; serviço usa o **grupo**.
-- Datas desejadas das obras são sugestões. Códigos CATSER de transporte escolar/universitário e iluminação pública ainda não foram localizados; nenhum código CATMAT está confirmado.
+- Datas desejadas das obras são sugestões. Códigos CATSER de transporte escolar/universitário e iluminação pública ainda não foram escolhidos: a busca por "transporte escolar" e por "iluminação" traz candidatos, mas "transporte universitário" e "iluminação pública" não retornam nada, e a escolha depende do setor. Nenhum código CATMAT está confirmado (o seed não usa CATMAT).
