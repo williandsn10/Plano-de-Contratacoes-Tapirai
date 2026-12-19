@@ -11,7 +11,7 @@ Abra http://localhost:3000 (mude com `PORT=4000 npm start`). Para outras pessoas
 acesse pelo IP do computador que roda o servidor.
 
 ## O que faz
-- **Lançamentos**: criar, editar e excluir. Cada lançamento se desdobra em itens com código, grupo/classe, PDM, quantidade, valor unitário e data.
+- **Lançamentos**: criar, editar e excluir. Na lista, cada linha tem o botão Excluir, e as caixas de seleção permitem excluir vários de uma vez (só os que estão visíveis com os filtros atuais); sempre pede confirmação. Cada lançamento se desdobra em itens com código, grupo/classe, PDM, quantidade, valor unitário e data.
 - **Buscar no catálogo**: no item, o botão abre a busca (CATSER por nome do serviço; CATMAT por PDM e depois item). Digitar um código também consulta a API e preenche o resto.
 - **Painel interativo**: calculado sempre a partir dos lançamentos. Clicar em KPI, natureza, unidade, mês ou grupo filtra a tela seguinte.
 - **PCA consolidado**: alertas de pendência, prévia e download do CSV no layout do TCE-SP (20 colunas, `;`, UTF-8 com BOM). Respeita os filtros do painel.

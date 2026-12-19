@@ -35,6 +35,7 @@ let F = { q: '', nat: '', uni: '', st: '', sort: 'valor', dir: -1 };
 let G = { grp: '', mes: -1 };
 let onlyDef = true;
 const pending = new Set(), timers = {};
+const checked = new Set(); // lançamentos marcados na lista para exclusão em lote
 
 /* ---------------- dados ---------------- */
 const find = id => ITEMS.find(i => i.id === id);
@@ -162,23 +163,51 @@ function renderItens() {
     <select id="fu" aria-label="Unidade">${opts(ITEMS.map(i => i.unidade), F.uni)}</select>
     <select id="fs" aria-label="Status"><option value="">Todos</option>${STATUS.map(s => `<option ${s === F.st ? 'selected' : ''}>${s}</option>`).join('')}</select>
   </div>
+  <div class="bulk" id="bulk"></div>
   <div class="tw"><table><thead><tr>
-    <th data-s="pid">Id</th><th data-s="acao">Ação e unidade</th><th data-s="natn">Natureza</th><th class="r" data-s="valor">Valor ${F.sort === 'valor' ? (F.dir < 0 ? '↓' : '↑') : ''}</th><th data-s="cob">Itens</th><th data-s="st">Status</th></tr></thead>
+    <th class="ck"><input type="checkbox" id="ckall" aria-label="Selecionar todos os lançamentos da lista"></th><th data-s="pid">Id</th><th data-s="acao">Ação e unidade</th><th data-s="natn">Natureza</th><th class="r" data-s="valor">Valor ${F.sort === 'valor' ? (F.dir < 0 ? '↓' : '↑') : ''}</th><th data-s="cob">Itens</th><th data-s="st">Status</th><th class="r" aria-label="Ações"></th></tr></thead>
     <tbody id="tb"></tbody></table><div class="foot" id="tf"></div></div>`;
   fillRows();
 }
 function fillRows() {
   const a = filtered(), tb = $('#tb'); if (!tb) return;
+  const vis = new Set(a.map(i => i.id)); for (const id of checked) if (!vis.has(id)) checked.delete(id); // só exclui o que está à vista
   tb.innerHTML = a.map(it => {
-    const cov = cobertura(it), good = Math.abs(cov - 1) < .0005 && it.lin.length;
-    return `<tr data-id="${it.id}" class="${sel === it.id ? 'sel' : ''}"><td class="mono muted">${it.pid ?? '—'}</td>
+    const cov = cobertura(it), good = Math.abs(cov - 1) < .0005 && it.lin.length, nome = esc(it.acao || '(sem nome)');
+    return `<tr data-id="${it.id}" class="${sel === it.id ? 'sel' : ''}"><td class="ck"><input type="checkbox" data-ck="${it.id}" ${checked.has(it.id) ? 'checked' : ''} aria-label="Selecionar ${nome}"></td><td class="mono muted">${it.pid ?? '—'}</td>
     <td><b>${esc(it.acao || '(sem nome)')}</b><div class="u">${esc(it.unidade)}${it.fichas ? ' · ficha ' + esc(it.fichas) : ''}</div></td>
     <td><span class="chip">${esc(it.nat)}</span><div class="u">${esc(it.natn)}</div></td>
     <td class="r num">${money(it.valor)}</td>
     <td><span class="num">${it.lin.length}</span><div class="cov ${good ? '' : 'bad'}"><i style="width:${Math.min(100, cov * 100)}%"></i></div></td>
-    <td><span class="st ${SC[it.st]}">${it.st}</span></td></tr>`;
-  }).join('') || `<tr><td colspan="6" class="muted" style="padding:30px;text-align:center">Nenhum lançamento com esses filtros.</td></tr>`;
+    <td><span class="st ${SC[it.st]}">${it.st}</span></td>
+    <td class="r"><button class="btn s d" data-del="${it.id}" aria-label="Excluir ${nome}">Excluir</button></td></tr>`;
+  }).join('') || `<tr><td colspan="8" class="muted" style="padding:30px;text-align:center">Nenhum lançamento com esses filtros.</td></tr>`;
   $('#tf').innerHTML = `<span>${a.length} de ${ITEMS.length} lançamentos</span><b class="num">${money(a.reduce((s, i) => s + i.valor, 0))}</b>`;
+  syncSel(a);
+}
+function syncSel(a = filtered()) {
+  const all = $('#ckall'), bulk = $('#bulk'); if (!all || !bulk) return;
+  const n = a.filter(i => checked.has(i.id)).length;
+  all.checked = n > 0 && n === a.length; all.indeterminate = n > 0 && n < a.length;
+  const tot = ITEMS.filter(i => checked.has(i.id)).reduce((s, i) => s + i.valor, 0);
+  bulk.innerHTML = n ? `<span><b>${n}</b> ${n === 1 ? 'lançamento selecionado' : 'lançamentos selecionados'} · <b class="num">${money(tot)}</b></span>
+    <button class="btn s d" data-act="delsel">Excluir selecionados</button><button class="btn s" data-act="clearsel">Limpar seleção</button>` : '';
+}
+async function delItems(ids) {
+  const its = ids.map(find).filter(Boolean); if (!its.length) return;
+  const tot = its.reduce((s, i) => s + i.valor, 0);
+  const q = its.length === 1 ? `Excluir o lançamento "${its[0].acao || 'sem nome'}" (${money(its[0].valor)})?` : `Excluir ${its.length} lançamentos, somando ${money(tot)}?`;
+  if (!confirm(q + '\n\nA exclusão vale para todos que usam o sistema e não pode ser desfeita aqui. Para poder voltar atrás, faça antes um backup na tela PCA consolidado.')) return;
+  let ok = 0, err = '';
+  for (const it of its) {
+    clearTimeout(timers[it.id]); pending.delete(it.id); // um salvamento pendente recriaria o lançamento
+    try { await api('/api/items/' + it.id, { method: 'DELETE' }); ok++; ITEMS = ITEMS.filter(i => i.id !== it.id); checked.delete(it.id); }
+    catch (e) { err = e.message; break; }
+  }
+  if (sel && !find(sel)) closeDrawer();
+  if (!pending.size) setSync('Salvo no servidor', true);
+  refreshAll();
+  toast(err ? `${ok} excluído(s). Erro ao excluir os demais: ${err}` : ok === 1 ? 'Lançamento excluído' : `${ok} lançamentos excluídos`);
 }
 function newItem() {
   const it = { id: 'n' + Date.now().toString(36), pid: null, tipo: 'custeio', unidade: '', acao: '', acod: '', nat: '3.3.90.30', natn: NAT['3.3.90.30'][0], cat: NAT['3.3.90.30'][1], valor: 0, fichas: '', q: '', sug: [], st: 'A definir', resp: '', lin: [] };
@@ -251,10 +280,9 @@ const actions = {
     if (it.lin.length && !it.lin[0].cod) it.lin[0] = { ...it.lin[0], ...l, d: it.lin[0].d || it.acao }; else it.lin.push(l);
     const idx = it.lin.findIndex(x => x.cod == k.cod); changed(it, true); lookupCode(it, idx);
   },
-  async delitem() {
-    const it = find(sel); if (!confirm(`Excluir o lançamento "${it.acao || 'sem nome'}"?`)) return;
-    try { await api('/api/items/' + it.id, { method: 'DELETE' }); ITEMS = ITEMS.filter(i => i.id !== it.id); closeDrawer(); refreshAll(); toast('Lançamento excluído'); } catch (e) { toast('Erro: ' + e.message); }
-  },
+  delitem() { return delItems([sel]); },
+  delsel() { return delItems(filtered().filter(i => checked.has(i.id)).map(i => i.id)); },
+  clearsel() { checked.clear(); fillRows(); },
   pick(b) { openPicker(+b.dataset.i); },
   copycsv() { copyText(csvText()); }, dlcsv() { download('PCA_2027_Tapirai_987171.csv', '\ufeff' + csvText(), 'text/csv;charset=utf-8'); },
   backup() { download('pca2027-backup-' + new Date().toISOString().slice(0, 10) + '.json', JSON.stringify({ items: ITEMS }, null, 1), 'application/json'); },
@@ -420,11 +448,17 @@ function renderCatalogo() {
 
 /* ---------------- eventos gerais ---------------- */
 $('#main').addEventListener('input', e => { if (e.target.id === 'fq') { F.q = e.target.value; fillRows(); } });
-$('#main').addEventListener('change', e => { const m = { fn: 'nat', fu: 'uni', fs: 'st' }[e.target.id]; if (m) { F[m] = e.target.value; fillRows(); } });
+$('#main').addEventListener('change', e => {
+  const t = e.target, m = { fn: 'nat', fu: 'uni', fs: 'st' }[t.id]; if (m) { F[m] = t.value; fillRows(); return; }
+  if (t.dataset.ck) { t.checked ? checked.add(t.dataset.ck) : checked.delete(t.dataset.ck); syncSel(); return; }
+  if (t.id === 'ckall') { filtered().forEach(i => t.checked ? checked.add(i.id) : checked.delete(i.id)); fillRows(); }
+});
 $('#main').addEventListener('click', e => {
   const g = e.target.closest('[data-go]'); if (g) return go(g.dataset.go);
   const th = e.target.closest('th[data-s]'); if (th) { const k = th.dataset.s; if (F.sort === k) F.dir *= -1; else { F.sort = k; F.dir = k === 'valor' || k === 'cob' ? -1 : 1; } return renderItens(); }
   const b = e.target.closest('[data-act]'); if (b) return actions[b.dataset.act]?.(b);
+  const del = e.target.closest('[data-del]'); if (del) return delItems([del.dataset.del]);
+  const ck = e.target.closest('.ck'); if (ck) { if (e.target.tagName !== 'INPUT') ck.querySelector('input')?.click(); return; } // clicar na célula marca, sem abrir a gaveta
   const tr = e.target.closest('tr[data-id]'); if (tr) openDrawer(tr.dataset.id);
 });
 function refreshAll(keepDrawer) {
