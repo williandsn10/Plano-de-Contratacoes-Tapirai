@@ -3,3 +3,7 @@ data/state.json
 data/state.json.tmp
 data/cache-*.json
 data/conferencia-*.csv
+data/pca-*.json
+data/pca-*.json.tmp
+data/historico.jsonl
+data/state.json.migrado

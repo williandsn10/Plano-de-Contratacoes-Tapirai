@@ -18,18 +18,26 @@ function page(list, u) { // 2 por página, para exercitar a paginação
   const size = 2, p = Number(u.searchParams.get('pagina') || 1), total = list.length, pages = Math.max(1, Math.ceil(total / size));
   return { resultado: list.slice((p - 1) * size, p * size), totalRegistros: total, totalPaginas: pages, paginasRestantes: pages - p };
 }
+/* Resposta para um caminho da API (usada pelo servidor HTTP e pelo UrlFetchApp falso dos testes do Apps Script). */
+function respond(url) {
+  const u = new URL(url, 'http://x');
+  if (u.pathname.endsWith('3_consultarPdmMaterial')) return page(PDM, u);
+  if (u.pathname.endsWith('4_consultarItemMaterial')) {
+    const pdm = u.searchParams.get('codigoPdm'), it = u.searchParams.get('codigoItem');
+    return page(ITEMS.filter(x => (!pdm || String(x.codigoPdm) === pdm) && (!it || String(x.codigoItem) === it)), u);
+  }
+  if (u.pathname.endsWith('6_consultarItemServico')) {
+    const c = u.searchParams.get('codigoServico'); return page(SERV.filter(x => !c || String(x.codigoServico) === c), u);
+  }
+  return null;
+}
 module.exports = function start(port) {
   return new Promise(ok => {
     const s = http.createServer((req, res) => {
-      const u = new URL(req.url, 'http://x'); let body;
-      if (u.pathname.endsWith('3_consultarPdmMaterial')) body = page(PDM, u);
-      else if (u.pathname.endsWith('4_consultarItemMaterial')) {
-        const pdm = u.searchParams.get('codigoPdm'), it = u.searchParams.get('codigoItem');
-        body = page(ITEMS.filter(x => (!pdm || String(x.codigoPdm) === pdm) && (!it || String(x.codigoItem) === it)), u);
-      } else if (u.pathname.endsWith('6_consultarItemServico')) {
-        const c = u.searchParams.get('codigoServico'); body = page(SERV.filter(x => !c || String(x.codigoServico) === c), u);
-      } else { res.writeHead(404); return res.end('{}'); }
+      const body = respond(req.url);
+      if (!body) { res.writeHead(404); return res.end('{}'); }
       res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(body));
     }).listen(port, () => ok(s));
   });
 };
+module.exports.respond = respond;

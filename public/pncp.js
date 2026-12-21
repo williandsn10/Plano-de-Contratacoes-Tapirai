@@ -9,7 +9,7 @@
  */
 (function (root) {
   'use strict';
-  const ANO = 2027;
+  const ANO = 2027; // exercício padrão; a interface e o script informam o exercício em uso
   const CATEGORIAS = [
     { id: 1, nome: 'Material' },
     { id: 2, nome: 'Serviço' },
@@ -38,7 +38,7 @@
   const soma = lin => lin.reduce((s, l) => s + (+l.q || 0) * (+l.vu || 0), 0);
 
   /* Confere um item. falta = campos obrigatórios do PNCP ausentes; alerta = o que convém revisar. */
-  function checkItem(it, l) {
+  function checkItem(it, l, ano = ANO) {
     const falta = [], alerta = [];
     const qv = +l.q || 0, vu = +l.vu || 0, total = qv * vu, cat = categoria(it, l);
     if (!cat) falta.push(SEM_CATEGORIA[it.nat] ? `categoria PNCP (natureza de ${SEM_CATEGORIA[it.nat]}: escolha no item)` : 'categoria PNCP');
@@ -46,7 +46,7 @@
     if (vazio(l.grp)) falta.push(l.t === 'CATMAT' ? 'código da classe' : 'código do grupo');
     if (vazio(l.gn)) falta.push(l.t === 'CATMAT' ? 'nome da classe' : 'nome do grupo');
     if (!dataOk(l.dt)) falta.push('data desejada');
-    else if (+l.dt.slice(0, 4) !== ANO) alerta.push(`data desejada fora de ${ANO}`);
+    else if (+l.dt.slice(0, 4) !== +ano) alerta.push(`data desejada fora de ${ano}`);
     if (vazio(l.un)) falta.push('unidade de fornecimento');
     else if (String(l.un).trim() === '-') alerta.push('unidade de fornecimento é "-" (informar a real: unidade, mês, serviço…)');
     if (!(qv > 0)) falta.push('quantidade');
@@ -61,7 +61,7 @@
   }
 
   /* Confere todos os lançamentos. Uma linha por item; lançamento sem itens vira uma linha. */
-  function conferir(items) {
+  function conferir(items, ano = ANO) {
     const rows = [], porCampo = {}, porAlerta = {};
     const tot = { lanc: items.length, linhas: 0, prontos: 0, comAlerta: 0, pend: 0, semItens: 0, decidir: 0, valor: 0, valorPronto: 0, valorItensPend: 0, valorSemItens: 0 };
     const conta = (m, k) => { m[k] = (m[k] || 0) + 1; };
@@ -79,7 +79,7 @@
       const dif = Math.abs(soma(it.lin) - valor) >= 0.005;
       it.lin.forEach((l, i) => {
         tot.linhas++; n++;
-        const r = checkItem(it, l), alerta = [...r.alerta];
+        const r = checkItem(it, l, ano), alerta = [...r.alerta];
         if (base.acao.length > 255) alerta.push('nome da contratação acima de 255 caracteres');
         if (base.uni.length > 255) alerta.push('unidade requisitante acima de 255 caracteres');
         if (dif) alerta.push('soma dos itens difere do valor orçado');

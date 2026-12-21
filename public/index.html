@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Mesa do PCA 2027</title>
+<title>Mesa do PCA</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
@@ -13,6 +13,7 @@
 <div class="app">
   <aside class="side">
     <div class="brand"><div class="mark"><img src="brasao.png" alt="Brasão do Município de Tapiraí" width="40" height="40"></div><div><b>Mesa do PCA</b><span>Prefeitura de Tapiraí</span></div></div>
+    <div class="exer" id="exer"></div>
     <nav id="nav" aria-label="Seções"></nav>
     <div class="meter" id="meter"></div>
   </aside>
@@ -22,7 +23,7 @@
       <div><div class="org">Prefeitura Municipal de Tapiraí · Estado de São Paulo</div>
         <h2>Diretoria de Gestão Administrativa</h2>
         <div class="divs"><span>Divisão de Licitações e Contratos</span><span>Divisão de Compras</span></div></div>
-      <div class="tag"><b>PCA 2027</b>UASG 987171</div>
+      <div class="tag"><b id="tag-ano">PCA</b>UASG 987171</div>
     </header>
     <main id="main" tabindex="-1"><div class="banner" id="banner"></div><div id="view"></div></main>
   </div>
@@ -30,6 +31,7 @@
 <div class="veil" id="veil"></div>
 <aside class="drawer" id="drawer" aria-label="Editar lançamento"></aside>
 <div class="picker" id="picker" role="dialog" aria-label="Buscar no catálogo"></div>
+<div class="picker" id="dlg" role="dialog" aria-label="Novo exercício"></div>
 <div class="msg" id="msg" role="status"></div>
 <script src="pncp.js"></script>
 <script src="app.js"></script>

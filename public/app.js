@@ -1,5 +1,6 @@
 'use strict';
-/* Mesa do PCA 2027 - interface. Dados: GET/PUT /api/... (server.js). Catálogo: /api/catalogo/... */
+/* Mesa do PCA - interface. Dados: /api/... (lib/dados.js). Catálogo: /api/catalogo/...
+ * Roda de dois jeitos: no servidor local (server.js, via fetch) ou no Google Apps Script (via google.script.run). */
 const BRL = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
 const BRL0 = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 });
 const money = n => BRL.format(n || 0), money0 = n => BRL0.format(n || 0);
@@ -31,6 +32,12 @@ const CODES = [
 const codeOf = c => CODES.find(x => x.cod === Number(c));
 
 let ITEMS = [], REV = 0, view = 'painel', sel = null;
+let ANO = null, EXS = [], EU = {}; // exercício em uso, lista de exercícios, usuário conectado
+const GAS = !!(window.google && google.script && google.script.run); // dentro do Google Apps Script
+/* localStorage pode estar bloqueado dentro do Google (cookies de terceiros) */
+const lembrar = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+const guardar = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* segue sem lembrar */ } };
+const comAno = (url, ano = ANO) => url + (url.includes('?') ? '&' : '?') + 'ano=' + ano;
 let F = { q: '', nat: '', uni: '', st: '', sort: 'valor', dir: -1 };
 let G = { grp: '', mes: -1 };
 let onlyDef = true;
@@ -42,25 +49,33 @@ const checked = new Set(); // lançamentos marcados na lista para exclusão em l
 const find = id => ITEMS.find(i => i.id === id);
 const soma = lin => lin.reduce((s, l) => s + (+l.q || 0) * (+l.vu || 0), 0);
 const cobertura = it => it.valor ? soma(it.lin) / it.valor : 0;
-async function api(url, opt) {
+async function api(url, opt = {}) {
+  if (GAS) return new Promise((ok, no) => google.script.run
+    .withSuccessHandler(r => (r = typeof r === 'string' ? JSON.parse(r) : r) && r.s >= 400 ? no(new Error((r.b && r.b.erro) || r.s)) : ok(r ? r.b : {}))
+    .withFailureHandler(e => no(new Error(e && e.message ? e.message : String(e))))
+    .rpc(opt.method || 'GET', url, opt.body || null));
   const r = await fetch(url, opt); const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.erro || r.status);
   return j;
 }
+const jsonOpt = (method, body) => ({ method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
 function save(it) {
+  const ano = ANO; // o exercício de quando a edição foi feita, mesmo que o envio aconteça depois
   pending.add(it.id); clearTimeout(timers[it.id]); setSync('Salvando…', false);
   timers[it.id] = setTimeout(async () => {
-    try { const j = await api('/api/items/' + it.id, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(it) }); REV = j.rev; pending.delete(it.id); setSync('Salvo no servidor', true); }
+    try { const j = await api(comAno('/api/items/' + it.id, ano), jsonOpt('PUT', it)); if (ano === ANO) REV = j.rev; pending.delete(it.id); if (!pending.size) setSync('Salvo no servidor', true); }
     catch (e) { setSync('Erro ao salvar: ' + e.message, false); }
-  }, 500);
+  }, GAS ? 1200 : 500);
 }
 function setSync(t, on) { const s = $('#sync'); if (s) { s.className = 'sync' + (on ? ' on' : ''); s.textContent = t; } }
 async function load(first) {
-  const j = await api('/api/state');
-  if (!first && (j.rev === REV || pending.size)) return;
+  const ano = ANO;
+  if (!first) { const r = await api(comAno('/api/rev')); if (r.rev === REV || pending.size || ano !== ANO) return; }
+  const j = await api(comAno('/api/state'));
+  if (ano !== ANO || (!first && pending.size)) return;
   REV = j.rev; ITEMS = j.items; refreshAll(!first);
 }
-setInterval(() => { if (!drawer.classList.contains('open') || !drawer.contains(document.activeElement)) load(false).catch(() => {}); }, 15000);
+setInterval(() => { if (!drawer.classList.contains('open') || !drawer.contains(document.activeElement)) load(false).catch(() => {}); }, GAS ? 30000 : 15000);
 
 /* ---------------- agregados ---------------- */
 function totais() {
@@ -109,7 +124,7 @@ function renderPainel() {
   const t = totais(), mx = Math.max(1, ...t.meses);
   const n = s => ITEMS.filter(i => i.st === s).length;
   $('#view').innerHTML = `
-  <div class="top"><div><h1>Plano de Contratações Anual 2027</h1><p>Tudo aqui acompanha os seus lançamentos. Clique em um número ou barra para filtrar.</p></div>
+  <div class="top"><div><h1>Plano de Contratações Anual ${ANO}</h1><p>Tudo aqui acompanha os seus lançamentos. Clique em um número ou barra para filtrar.</p></div>
    <button class="btn p" data-go="itens">Abrir lançamentos</button></div>
   <div class="grid kpis">
     <div class="card kpi click" data-flt="st" data-val=""><h3>Total do PCA</h3><div class="v num">${money0(t.tot)}</div><small>${ITEMS.length} lançamentos</small></div>
@@ -199,28 +214,27 @@ async function delItems(ids) {
   const tot = its.reduce((s, i) => s + i.valor, 0);
   const q = its.length === 1 ? `Excluir o lançamento "${its[0].acao || 'sem nome'}" (${money(its[0].valor)})?` : `Excluir ${its.length} lançamentos, somando ${money(tot)}?`;
   if (!confirm(q + '\n\nA exclusão vale para todos que usam o sistema. Logo depois aparece o botão Desfazer por alguns segundos.')) return;
-  const pos = new Map(ITEMS.map((it, i) => [it.id, i])), gone = [];
+  const pos = new Map(ITEMS.map((it, i) => [it.id, i])), gone = [], idsDel = its.map(i => i.id);
   let err = '';
-  for (const it of its) {
-    clearTimeout(timers[it.id]); pending.delete(it.id); // um salvamento pendente recriaria o lançamento
-    try { await api('/api/items/' + it.id, { method: 'DELETE' }); gone.push({ it, i: pos.get(it.id) }); ITEMS = ITEMS.filter(i => i.id !== it.id); checked.delete(it.id); }
-    catch (e) { err = e.message; break; }
-  }
+  its.forEach(it => { clearTimeout(timers[it.id]); pending.delete(it.id); }); // um salvamento pendente recriaria o lançamento
+  try {
+    const j = await api(comAno("/api/items/excluir"), jsonOpt("POST", { ids: idsDel })); REV = j.rev;
+    its.forEach(it => gone.push({ it, i: pos.get(it.id) })); ITEMS = ITEMS.filter(i => !idsDel.includes(i.id)); idsDel.forEach(id => checked.delete(id));
+  } catch (e) { err = e.message; }
   if (sel && !find(sel)) closeDrawer();
   if (!pending.size) setSync('Salvo no servidor', true);
   refreshAll();
-  const ok = gone.length, undo = ok ? () => undelete(gone) : null;
-  toast(err ? `${ok} excluído(s). Erro ao excluir os demais: ${err}` : ok === 1 ? 'Lançamento excluído' : `${ok} lançamentos excluídos`, undo);
+  const ok = gone.length, anoDel = ANO, undo = ok ? () => undelete(gone, anoDel) : null;
+  toast(err ? `Não foi possível excluir: ${err}` : ok === 1 ? 'Lançamento excluído' : `${ok} lançamentos excluídos`, undo);
 }
-async function undelete(gone) { // devolve na posição original (a ordem define a numeração do CSV)
-  let ok = 0, err = '';
-  for (const { it, i } of [...gone].sort((a, b) => a.i - b.i)) {
-    if (find(it.id)) { ok++; continue; }
-    try { await api(`/api/items/${it.id}?pos=${i}`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(it) }); ITEMS.splice(Math.min(i, ITEMS.length), 0, it); ok++; }
-    catch (e) { err = e.message; break; }
-  }
-  refreshAll();
-  toast(err ? `${ok} restaurado(s). Erro ao restaurar os demais: ${err}. Use o backup, se tiver.` : ok === 1 ? 'Lançamento restaurado' : `${ok} lançamentos restaurados`);
+async function undelete(gone, ano = ANO) { // devolve na posição original (a ordem define a numeração do CSV)
+  const lista = [...gone].sort((a, b) => a.i - b.i).filter(g => !find(g.it.id));
+  try {
+    const j = await api(comAno('/api/items/restaurar', ano), jsonOpt('POST', { itens: lista.map(g => ({ it: g.it, pos: g.i })) }));
+    if (ano !== ANO) return toast('Lançamentos restaurados no exercício ' + ano);
+    REV = j.rev; lista.forEach(({ it, i }) => ITEMS.splice(Math.min(i, ITEMS.length), 0, it));
+    refreshAll(); toast(gone.length === 1 ? 'Lançamento restaurado' : `${gone.length} lançamentos restaurados`);
+  } catch (e) { toast(`Não foi possível restaurar: ${e.message}. Use o backup, se tiver.`); }
 }
 function newItem() {
   const it = { id: 'n' + Date.now().toString(36), pid: null, tipo: 'custeio', unidade: '', acao: '', acod: '', nat: '3.3.90.30', natn: NAT['3.3.90.30'][0], cat: NAT['3.3.90.30'][1], valor: 0, fichas: '', q: '', sug: [], st: 'A definir', resp: '', lin: [] };
@@ -233,7 +247,7 @@ const drawer = $('#drawer'), veil = $('#veil');
 function openDrawer(id) { sel = id; drawer.classList.add('open'); veil.classList.add('open'); drawDrawer(); $$('#tb tr').forEach(r => r.classList.toggle('sel', r.dataset.id === id)); }
 function closeDrawer() { sel = null; drawer.classList.remove('open'); veil.classList.remove('open'); $$('#tb tr.sel').forEach(r => r.classList.remove('sel')); }
 veil.addEventListener('click', closeDrawer);
-addEventListener('keydown', e => { if (e.key === 'Escape') { if ($('#picker').classList.contains('open')) closePicker(); else closeDrawer(); } });
+addEventListener('keydown', e => { if (e.key === 'Escape') { if ($('#dlg').classList.contains('open')) { if (EXS.length) $('#dlg').classList.remove('open'); } else if ($('#picker').classList.contains('open')) closePicker(); else closeDrawer(); } });
 const emptyLine = it => ({ d: it.acao || '', t: it.cat === 'Material' ? 'CATMAT' : 'CATSER', cod: '', cd: '', grp: '', gn: '', pdm: '', pdmn: '', un: '', q: 1, vu: 0, dt: '', cp: '', ok: false, api: false });
 function lineCard(l, i, it = find(sel)) {
   const mat = l.t === 'CATMAT';
@@ -261,7 +275,7 @@ function catOpts(it, l) {
   return `<option value="">Automática: ${auto ? esc(PNCP.catNome(auto)) : 'escolha uma'}</option>` + PNCP.CATEGORIAS.map(c => `<option value="${c.id}" ${+l.cp === c.id ? 'selected' : ''}>${c.id} · ${esc(c.nome)}</option>`).join('');
 }
 function pnHint(it, l) {
-  const r = PNCP.checkItem(it, l);
+  const r = PNCP.checkItem(it, l, ANO);
   const rev = r.alerta.length ? `<div class="muted">Revisar: ${esc(r.alerta.join('; '))}</div>` : '';
   return (r.falta.length ? `<div><b class="bad">Falta para o PNCP:</b> ${esc(r.falta.join(', '))}</div>` : '<div><b class="ok">Campos obrigatórios do PNCP preenchidos</b></div>') + rev;
 }
@@ -307,8 +321,8 @@ const actions = {
   delsel() { return delItems(filtered().filter(i => checked.has(i.id)).map(i => i.id)); },
   clearsel() { checked.clear(); fillRows(); },
   pick(b) { openPicker(+b.dataset.i); },
-  copycsv() { copyText(csvText()); }, dlcsv() { download('PCA_2027_Tapirai_987171.csv', '\ufeff' + csvText(), 'text/csv;charset=utf-8'); },
-  backup() { download('pca2027-backup-' + new Date().toISOString().slice(0, 10) + '.json', JSON.stringify({ items: ITEMS }, null, 1), 'application/json'); },
+  copycsv() { copyText(csvText()); }, dlcsv() { download(`PCA_${ANO}_Tapirai_987171.csv`, '\ufeff' + csvText(), 'text/csv;charset=utf-8'); },
+  backup() { download(`pca${ANO}-backup-` + new Date().toISOString().slice(0, 10) + '.json', JSON.stringify({ items: ITEMS }, null, 1), 'application/json'); },
   restore() { $('#restore-file').click(); },
   clearflt() { G = { grp: '', mes: -1 }; renderPCA(); },
   copycod(b) { copyText(b.dataset.cod); }
@@ -381,7 +395,7 @@ function drawPickerList() {
       : mat ? `<div class="res"><b class="mono" style="color:var(--accent)">${x.codigoItem}</b><div>${esc(x.descricaoItem)}</div><button class="btn s p" data-pk="item" data-n="${n}">Usar</button></div>`
         : `<div class="res"><b class="mono" style="color:var(--accent)">${x.codigoServico}</b><div>${esc(x.nomeServico)}<small>Grupo ${x.codigoGrupo} · ${esc(x.nomeGrupo)}</small></div><button class="btn s p" data-pk="serv" data-n="${n}">Usar</button></div>`).join('');
 }
-picker.addEventListener('input', e => { if (e.target.id === 'pq' && P) { P.q = e.target.value; clearTimeout(runSearch.t); runSearch.t = setTimeout(runSearch, 350); } });
+picker.addEventListener('input', e => { if (e.target.id === 'pq' && P) { P.q = e.target.value; clearTimeout(runSearch.t); runSearch.t = setTimeout(runSearch, GAS ? 600 : 350); } });
 picker.addEventListener('click', e => {
   if (e.target === picker) return closePicker();
   const b = e.target.closest('[data-pk]'); if (!b || !P) return; const k = b.dataset.pk, n = +b.dataset.n;
@@ -418,7 +432,7 @@ function csvText() {
   exportRows().forEach(({ n, it, l }) => {
     const tot = (+l.q || 0) * (+l.vu || 0), mat = l.t === 'CATMAT';
     const cat = PNCP.catNome(PNCP.categoria(it, l));
-    out.push([it.tipo === 'obra' ? 'PREFEITURA MUNICIPAL DE TAPIRAI' : String(it.unidade).toUpperCase(), 987171, n, cat, `987171-${it.pid ?? it.id}/2027`, it.acao, 'Catálogo do Compras.gov.br', mat ? 'Material' : 'Serviço', l.grp, l.gn, l.pdm, l.pdmn, l.cod, l.cd || l.d, l.un || '-', f4(l.q), f4(l.vu), f4(tot), f4(tot), brDate(l.dt)].map(q).join(';'));
+    out.push([it.tipo === 'obra' ? 'PREFEITURA MUNICIPAL DE TAPIRAI' : String(it.unidade).toUpperCase(), 987171, n, cat, `987171-${it.pid ?? it.id}/${ANO}`, it.acao, 'Catálogo do Compras.gov.br', mat ? 'Material' : 'Serviço', l.grp, l.gn, l.pdm, l.pdmn, l.cod, l.cd || l.d, l.un || '-', f4(l.q), f4(l.vu), f4(tot), f4(tot), brDate(l.dt)].map(q).join(';'));
   });
   return out.join('\r\n');
 }
@@ -453,7 +467,7 @@ function renderPCA() {
 const PF_SIT = { pend: 'Pendente', alerta: 'Pronto, com alertas', decidir: 'Decidir se entra no PCA', sem: 'Sem itens', pronto: 'Pronto' };
 const semParen = s => s.replace(/\s*\(.*\)/, '');
 function pncpCard() {
-  const c = PNCP.conferir(ITEMS), t = c.tot;
+  const c = PNCP.conferir(ITEMS, ANO), t = c.tot;
   const cnt = { pend: t.pend, alerta: t.comAlerta, decidir: t.decidir, sem: t.semItens, pronto: t.prontos - t.comAlerta };
   if (!PF.campo && !cnt[PF.sit]) PF.sit = Object.keys(cnt).find(k => cnt[k]) || 'pend';
   const k = (key, txt) => `<button class="pk-k ${key}" data-pf="${key}" aria-pressed="${!PF.campo && PF.sit === key}"><b class="num">${cnt[key]}</b><span>${txt}</span></button>`;
@@ -474,7 +488,7 @@ function pncpCard() {
      <span class="num">${money(r.valor)}</span></button>`).join('') || '<div class="muted" style="padding:12px">Nada nesta lista.</div>'}
    ${rows.length > LIM ? `<div class="muted" style="padding:8px 4px;font-size:12px">Mostrando ${LIM} de ${rows.length}, os de maior valor. A lista completa está no CSV.</div>` : ''}</div></div>`;
 }
-actions.dlpncp = () => download(`conferencia-pncp-${PNCP.ANO}.csv`, '\ufeff' + PNCP.csv(PNCP.conferir(ITEMS).rows), 'text/csv;charset=utf-8');
+actions.dlpncp = () => download(`conferencia-pncp-${ANO}.csv`, '\ufeff' + PNCP.csv(PNCP.conferir(ITEMS, ANO).rows), 'text/csv;charset=utf-8');
 
 function toast(t, undo) { // com undo, mostra o botão Desfazer por 12 s (pausa com o mouse em cima)
   const m = $('#msg'); m.textContent = t; toast.undo = undo || null; toast.ms = undo ? 12000 : 3200;
@@ -485,12 +499,17 @@ function hideToast() { $('#msg').style.display = 'none'; toast.undo = null; }
 $('#msg').addEventListener('mouseenter', () => { if (toast.undo) clearTimeout(toast.t); });
 $('#msg').addEventListener('mouseleave', () => { if (toast.undo) { clearTimeout(toast.t); toast.t = setTimeout(hideToast, 4000); } });
 $('#msg').addEventListener('click', e => { if (!e.target.closest('[data-undo]') || !toast.undo) return; const f = toast.undo; clearTimeout(toast.t); hideToast(); f(); });
-async function copyText(t) { try { await navigator.clipboard.writeText(t); toast('Copiado'); } catch (e) { toast('Não foi possível copiar'); } }
+async function copyText(t) {
+  try { await navigator.clipboard.writeText(t); return toast('Copiado'); } catch (e) { /* no Apps Script a área de transferência pode estar bloqueada */ }
+  const ta = document.createElement('textarea'); ta.value = t; ta.style.position = 'fixed'; ta.style.opacity = '0'; document.body.append(ta); ta.select();
+  let ok = false; try { ok = document.execCommand('copy'); } catch (e) { ok = false; } ta.remove();
+  toast(ok ? 'Copiado' : 'Não foi possível copiar');
+}
 function download(name, text, type) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); }
 document.addEventListener('change', async e => {
   if (e.target.id === 'onlydef') { onlyDef = e.target.checked; renderPCA(); }
   if (e.target.id === 'restore-file') {
-    try { const j = JSON.parse(await e.target.files[0].text()); if (!Array.isArray(j.items)) throw new Error('arquivo sem "items"'); if (!confirm(`Substituir os ${ITEMS.length} lançamentos atuais por ${j.items.length} do backup?`)) return; const r = await api('/api/state', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(j) }); REV = r.rev; ITEMS = j.items; refreshAll(); toast('Backup restaurado'); } catch (err) { toast('Backup inválido: ' + err.message); }
+    try { const j0 = JSON.parse(await e.target.files[0].text()), j = Array.isArray(j0) ? { items: j0 } : j0; if (!Array.isArray(j.items)) throw new Error('arquivo sem "items"'); if (!confirm(`Substituir os ${ITEMS.length} lançamentos do exercício ${ANO} por ${j.items.length} do backup?`)) return; const r = await api(comAno('/api/state'), jsonOpt('PUT', { items: j.items })); REV = r.rev; ITEMS = j.items; refreshAll(); toast('Backup restaurado'); } catch (err) { toast('Backup inválido: ' + err.message); }
   }
 });
 
@@ -529,4 +548,55 @@ function refreshAll(keepDrawer) {
   if (view === 'painel') renderPainel(); else if (view === 'itens') renderItens(); else if (view === 'pca') renderPCA(); else renderCatalogo();
   if (sel && view === 'itens') { if (find(sel)) { if (!keepDrawer || !drawer.contains(document.activeElement)) drawDrawer(); } else closeDrawer(); }
 }
-load(true).then(() => setSync('Salvo no servidor', true)).catch(e => { $('#view').innerHTML = `<div class="card"><b>Não foi possível carregar os dados.</b><p class="muted">Abra o aplicativo pelo servidor (npm start) e acesse http://localhost:3000. ${esc(e.message)}</p></div>`; });
+/* ---------------- exercícios ---------------- */
+function renderExer() {
+  $('#exer').innerHTML = `<label for="exsel">Exercício</label><select id="exsel" class="in">${EXS.map(e => `<option value="${e.ano}" ${e.ano === ANO ? 'selected' : ''}>${e.ano}</option>`).join('')}<option value="novo">+ Novo exercício…</option></select>
+    <div class="eu" title="${esc(EU.email || '')}">${EU.local ? 'Uso local, sem login' : 'Conectado: ' + esc(EU.email || '')}</div>`;
+  $('#tag-ano').textContent = ANO ? 'PCA ' + ANO : 'PCA';
+  document.title = 'Mesa do PCA' + (ANO ? ' ' + ANO : '');
+}
+async function loadExs() { const r = await api('/api/exercicios'); EXS = r.lista; return r; }
+async function trocarAno(ano) {
+  if (pending.size) { toast('Aguarde salvar as alterações antes de trocar de exercício'); return renderExer(); }
+  ANO = ano; guardar('pca-ano', ano); REV = 0;
+  closeDrawer(); closePicker(); checked.clear(); PF = { sit: '', campo: '' }; G = { grp: '', mes: -1 };
+  renderExer(); $('#view').innerHTML = '<div class="muted">Carregando…</div>';
+  await load(true); setSync('Salvo no servidor', true);
+}
+$('#exer').addEventListener('change', e => {
+  if (e.target.id !== 'exsel') return;
+  if (e.target.value === 'novo') { renderExer(); return abrirNovoExercicio(); }
+  trocarAno(+e.target.value).catch(err => toast('Erro: ' + err.message));
+});
+const dlg = $('#dlg');
+function abrirNovoExercicio() {
+  const prox = EXS.length ? Math.max(...EXS.map(e => e.ano)) + 1 : new Date().getFullYear() + 1;
+  dlg.innerHTML = `<div class="pk" style="width:min(460px,100%)"><header><b style="font:700 17px var(--f-display)">Novo exercício</b>${EXS.length ? '<button class="btn s" data-dg="close">Cancelar</button>' : ''}</header>
+    <div class="body"><div><label for="dg-ano">Ano</label><input class="in" id="dg-ano" type="number" min="2000" max="2100" value="${prox}" style="width:140px"></div>
+    <label class="opt"><input type="radio" name="dg-mod" value="" checked> Começar vazio</label>
+    ${EXS.length ? `<label class="opt"><input type="radio" name="dg-mod" value="copia"> Importar os lançamentos de <select class="in" id="dg-de">${EXS.map(e => `<option ${e.ano === ANO ? 'selected' : ''}>${e.ano}</option>`).join('')}</select></label>
+    <div class="muted" style="font-size:12px">A importação copia os lançamentos e itens como estão; depois é só ajustar. Também é possível trazer um arquivo em "Restaurar backup".</div>` : '<div class="muted" style="font-size:12px">Nenhum exercício ainda. Crie o primeiro; para trazer os dados atuais use depois "Restaurar backup" na tela PCA consolidado.</div>'}
+    <div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn p" data-dg="criar">Criar exercício</button></div></div></div>`;
+  dlg.classList.add('open'); setTimeout(() => $('#dg-ano')?.focus(), 50);
+}
+dlg.addEventListener('click', async e => {
+  const b = e.target.closest('[data-dg]'); if (!b) return;
+  if (b.dataset.dg === 'close') return dlg.classList.remove('open');
+  const ano = +$('#dg-ano').value, copia = $('input[name="dg-mod"]:checked')?.value === 'copia';
+  b.disabled = true; b.textContent = 'Criando…';
+  try {
+    const r = await api('/api/exercicios', jsonOpt('POST', { ano, copiarDe: copia ? +$('#dg-de').value : null }));
+    dlg.classList.remove('open'); await loadExs(); await trocarAno(ano);
+    toast(`Exercício ${ano} criado` + (copia ? ` com ${r.importados} lançamentos importados` : ''));
+  } catch (err) { b.disabled = false; b.textContent = 'Criar exercício'; toast('Erro: ' + err.message); }
+});
+
+async function iniciar() {
+  EU = await api('/api/eu').catch(() => ({}));
+  const r = await loadExs(), salvo = +lembrar('pca-ano');
+  ANO = EXS.some(e => e.ano === salvo) ? salvo : r.padrao;
+  renderExer();
+  if (!ANO) { $('#view').innerHTML = '<div class="card"><b>Nenhum exercício criado.</b><p class="muted">Crie o primeiro exercício para começar.</p></div>'; return abrirNovoExercicio(); }
+  await load(true); setSync('Salvo no servidor', true);
+}
+iniciar().catch(e => { $('#view').innerHTML = `<div class="card"><b>Não foi possível carregar os dados.</b><p class="muted">${GAS ? 'Recarregue a página. Se continuar, confira se o seu e-mail está na aba Usuários da planilha.' : 'Abra o aplicativo pelo servidor (npm start) e acesse http://localhost:3000.'} ${esc(e.message)}</p></div>`; });
