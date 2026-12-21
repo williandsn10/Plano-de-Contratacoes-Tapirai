@@ -34,6 +34,7 @@ let ITEMS = [], REV = 0, view = 'painel', sel = null;
 let F = { q: '', nat: '', uni: '', st: '', sort: 'valor', dir: -1 };
 let G = { grp: '', mes: -1 };
 let onlyDef = true;
+let PF = { sit: '', campo: '' }; // filtro do quadro "Pronto para o PNCP?"
 const pending = new Set(), timers = {};
 const checked = new Set(); // lançamentos marcados na lista para exclusão em lote
 
@@ -233,8 +234,8 @@ function openDrawer(id) { sel = id; drawer.classList.add('open'); veil.classList
 function closeDrawer() { sel = null; drawer.classList.remove('open'); veil.classList.remove('open'); $$('#tb tr.sel').forEach(r => r.classList.remove('sel')); }
 veil.addEventListener('click', closeDrawer);
 addEventListener('keydown', e => { if (e.key === 'Escape') { if ($('#picker').classList.contains('open')) closePicker(); else closeDrawer(); } });
-const emptyLine = it => ({ d: it.acao || '', t: it.cat === 'Material' ? 'CATMAT' : 'CATSER', cod: '', cd: '', grp: '', gn: '', pdm: '', pdmn: '', un: '', q: 1, vu: 0, dt: '', ok: false, api: false });
-function lineCard(l, i) {
+const emptyLine = it => ({ d: it.acao || '', t: it.cat === 'Material' ? 'CATMAT' : 'CATSER', cod: '', cd: '', grp: '', gn: '', pdm: '', pdmn: '', un: '', q: 1, vu: 0, dt: '', cp: '', ok: false, api: false });
+function lineCard(l, i, it = find(sel)) {
   const mat = l.t === 'CATMAT';
   const badge = l.api ? '<span class="badge-api">conferido na API</span>' : l.cod && codeOf(l.cod) ? '<span class="badge-api">código conhecido</span>' : l.cod ? '<span class="badge-bad" data-vf>não conferido</span>' : '';
   return `<div class="lc" data-i="${i}"><div class="hd"><span>Item ${i + 1} ${badge}</span><span><button class="btn s" data-act="pick" data-i="${i}">Buscar no catálogo</button> <button class="btn s d" data-act="rmline" data-i="${i}">Remover</button></span></div>
@@ -250,9 +251,19 @@ function lineCard(l, i) {
    <div><label>Quantidade</label><input class="in num" data-f="q" type="number" min="0" step="any" value="${l.q}"></div>
    <div><label>Valor unitário (R$)</label><input class="in num" data-f="vu" type="number" min="0" step="any" value="${l.vu}"></div>
    <div><label>Data desejada</label><input class="in" data-f="dt" type="date" value="${esc(l.dt)}"></div>
+   <div class="w3"><label>Categoria PNCP</label><select class="in" data-f="cp">${catOpts(it, l)}</select></div>
    <div class="w3"><label>Total do item</label><b class="num" data-tot>${money((+l.q || 0) * (+l.vu || 0))}</b></div>
-   <div class="w3"><label>Conferência manual</label><label style="text-transform:none;letter-spacing:0;font-size:13px;color:var(--text);display:flex;gap:8px;align-items:center;margin:0"><input type="checkbox" data-f="ok" ${l.ok ? 'checked' : ''}> Conferi o código no catálogo</label></div>
-  </div></div>`;
+   <div class="w6"><label>Conferência manual</label><label style="text-transform:none;letter-spacing:0;font-size:13px;color:var(--text);display:flex;gap:8px;align-items:center;margin:0"><input type="checkbox" data-f="ok" ${l.ok ? 'checked' : ''}> Conferi o código no catálogo</label></div>
+  </div><div class="pnh" data-pn>${pnHint(it, l)}</div></div>`;
+}
+function catOpts(it, l) {
+  const auto = PNCP.categoriaAuto(it, l);
+  return `<option value="">Automática: ${auto ? esc(PNCP.catNome(auto)) : 'escolha uma'}</option>` + PNCP.CATEGORIAS.map(c => `<option value="${c.id}" ${+l.cp === c.id ? 'selected' : ''}>${c.id} · ${esc(c.nome)}</option>`).join('');
+}
+function pnHint(it, l) {
+  const r = PNCP.checkItem(it, l);
+  const rev = r.alerta.length ? `<div class="muted">Revisar: ${esc(r.alerta.join('; '))}</div>` : '';
+  return (r.falta.length ? `<div><b class="bad">Falta para o PNCP:</b> ${esc(r.falta.join(', '))}</div>` : '<div><b class="ok">Campos obrigatórios do PNCP preenchidos</b></div>') + rev;
 }
 function drawDrawer() {
   const it = find(sel); if (!it) return;
@@ -272,7 +283,7 @@ function drawDrawer() {
     <div class="f"><div class="w4"><label>Resposta do setor</label><textarea class="in" id="resp" placeholder="Anote o que o setor informou">${esc(it.resp)}</textarea></div>
      <div><label>Status</label><select class="in" id="st">${STATUS.map(s => `<option ${s === it.st ? 'selected' : ''}>${s}</option>`).join('')}</select></div></div>
     <div class="box"><div class="recon" id="recon"></div></div>
-    <div id="lines" style="display:grid;gap:12px">${it.lin.map(lineCard).join('')}</div>
+    <div id="lines" style="display:grid;gap:12px">${it.lin.map((l, i) => lineCard(l, i, it)).join('')}</div>
     <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn p" data-act="addline">+ Adicionar item</button><button class="btn" data-act="fill">Ajustar último item ao valor</button><button class="btn s d" data-act="delitem" style="margin-left:auto">Excluir lançamento</button></div>
    </div>`;
   recon();
@@ -281,7 +292,7 @@ function recon() {
   const it = find(sel); if (!it) return; const s = soma(it.lin), d = it.valor - s, ok = Math.abs(d) < .005 && it.lin.length;
   const r = $('#recon'); if (r) r.innerHTML = `<span>Soma dos itens <b>${money(s)}</b> de <b>${money(it.valor)}</b></span><span class="${ok ? 'ok' : 'bad'}">${ok ? 'Valor fechado' : (d > 0 ? 'Faltam ' : 'Excede em ') + money(Math.abs(d))}</span>`;
 }
-function changed(it, redrawAll) { save(it); renderNav(); if (view === 'itens') fillRows(); if (view === 'painel') renderPainel(); if (redrawAll) drawDrawer(); }
+function changed(it, redrawAll) { save(it); renderNav(); if (view === 'itens') fillRows(); if (view === 'painel') renderPainel(); if (view === 'pca') renderPCA(); if (redrawAll) drawDrawer(); }
 const actions = {
   close: closeDrawer, newitem: newItem,
   addline() { const it = find(sel); it.lin.push(emptyLine(it)); changed(it, true); },
@@ -307,17 +318,18 @@ drawer.addEventListener('input', e => {
   const it = find(sel); if (!it) return; const t = e.target;
   if (t.dataset.h) {
     const f = t.dataset.h; it[f] = f === 'valor' ? +t.value || 0 : t.value;
-    if (f === 'nat') { it.natn = NAT[t.value][0]; it.cat = NAT[t.value][1]; }
+    if (f === 'nat') { it.natn = NAT[t.value][0]; it.cat = NAT[t.value][1]; recon(); return changed(it, true); }
     if (f === 'acao') $('.dh h2', drawer).textContent = t.value || 'Novo lançamento';
     recon(); changed(it, false); return;
   }
   if (t.id === 'resp') { it.resp = t.value; save(it); return; }
   if (t.id === 'st') { it.st = t.value; changed(it, false); return; }
   const card = t.closest('.lc'); if (!card || !t.dataset.f) return; const i = +card.dataset.i, f = t.dataset.f, l = it.lin[i];
-  l[f] = t.type === 'checkbox' ? t.checked : (['q', 'vu'].includes(f) ? (t.value === '' ? 0 : +t.value) : t.value);
+  l[f] = t.type === 'checkbox' ? t.checked : f === 'cp' ? (t.value ? +t.value : '') : (['q', 'vu'].includes(f) ? (t.value === '' ? 0 : +t.value) : t.value);
   if (f === 'cod') { l.api = false; const k = codeOf(l.cod); if (k) { Object.assign(l, { t: k.t, cd: k.cd, grp: k.grp, gn: k.gn }); for (const ff of ['t', 'cd', 'grp', 'gn']) { const el = $(`[data-f="${ff}"]`, card); if (el) el.value = l[ff]; } } clearTimeout(lookupCode.t); lookupCode.t = setTimeout(() => lookupCode(it, i), 600); }
   if (['q', 'vu'].includes(f)) $('[data-tot]', card).textContent = money((+l.q || 0) * (+l.vu || 0));
   if (f === 't') { changed(it, true); return; }
+  const h = $('[data-pn]', card); if (h) h.innerHTML = pnHint(it, l);
   recon(); changed(it, false);
 });
 async function lookupCode(it, i) {
@@ -405,7 +417,7 @@ function csvText() {
   const out = [HEAD.join(';')];
   exportRows().forEach(({ n, it, l }) => {
     const tot = (+l.q || 0) * (+l.vu || 0), mat = l.t === 'CATMAT';
-    const cat = it.tipo === 'obra' ? 'Obras e Serviços de Engenharia' : mat ? 'Material' : 'Serviço';
+    const cat = PNCP.catNome(PNCP.categoria(it, l));
     out.push([it.tipo === 'obra' ? 'PREFEITURA MUNICIPAL DE TAPIRAI' : String(it.unidade).toUpperCase(), 987171, n, cat, `987171-${it.pid ?? it.id}/2027`, it.acao, 'Catálogo do Compras.gov.br', mat ? 'Material' : 'Serviço', l.grp, l.gn, l.pdm, l.pdmn, l.cod, l.cd || l.d, l.un || '-', f4(l.q), f4(l.vu), f4(tot), f4(tot), brDate(l.dt)].map(q).join(';'));
   });
   return out.join('\r\n');
@@ -427,15 +439,43 @@ function renderPCA() {
     ${al(naoVal, 'itens com código ainda não conferido')}
     ${al(semData, 'itens sem data desejada')}
   </div>
+  ${pncpCard()}
   ${chips.length ? `<div class="chips">${chips.map(c => `<span class="fchip">${esc(c)}</span>`).join('')}<button class="btn s" data-act="clearflt">Limpar filtro</button></div>` : ''}
   <div class="toolbar"><label style="display:flex;gap:8px;align-items:center;margin:0;text-transform:none;letter-spacing:0;font-size:13px;color:var(--text)"><input type="checkbox" id="onlydef" ${onlyDef ? 'checked' : ''}> Só lançamentos com status Definido</label>
    <span class="muted">${rows.length} linhas · <b class="num" style="color:var(--text)">${money(tot)}</b></span></div>
   <div class="tw"><table><thead><tr><th>Id</th><th>Contratação</th><th>Categoria</th><th>Código</th><th>Descrição do catálogo</th><th class="r">Qtd</th><th class="r">Total</th><th>Data</th></tr></thead><tbody>
-  ${rows.map(({ n, it, l }) => `<tr style="cursor:default"><td class="mono muted">${n}</td><td>${esc(it.acao)}<div class="u">${esc(it.unidade)}</div></td><td>${it.tipo === 'obra' ? 'Obras' : l.t === 'CATMAT' ? 'Material' : 'Serviço'}</td><td class="mono ${l.ok ? 'ok' : l.cod ? 'bad' : 'muted'}">${esc(l.cod || '—')}</td><td>${esc(l.cd || l.d)}</td><td class="r num">${l.q}</td><td class="r num">${money((+l.q || 0) * (+l.vu || 0))}</td><td class="num">${esc(brDate(l.dt) || '—')}</td></tr>`).join('') || '<tr><td colspan="8" class="muted" style="padding:30px;text-align:center">Nenhum item para mostrar.</td></tr>'}
+  ${rows.map(({ n, it, l }) => `<tr style="cursor:default"><td class="mono muted">${n}</td><td>${esc(it.acao)}<div class="u">${esc(it.unidade)}</div></td><td>${esc(PNCP.catNome(PNCP.categoria(it, l)) || '—')}</td><td class="mono ${l.ok ? 'ok' : l.cod ? 'bad' : 'muted'}">${esc(l.cod || '—')}</td><td>${esc(l.cd || l.d)}</td><td class="r num">${l.q}</td><td class="r num">${money((+l.q || 0) * (+l.vu || 0))}</td><td class="num">${esc(brDate(l.dt) || '—')}</td></tr>`).join('') || '<tr><td colspan="8" class="muted" style="padding:30px;text-align:center">Nenhum item para mostrar.</td></tr>'}
   </tbody></table></div>
   <div class="card" style="margin-top:14px"><h3>Prévia do CSV</h3><pre class="csv" id="csvp"></pre></div>`;
   $('#csvp').textContent = csvText().split('\r\n').slice(0, 8).join('\n');
 }
+/* ---------------- quadro "Pronto para o PNCP?" ---------------- */
+const PF_SIT = { pend: 'Pendente', alerta: 'Pronto, com alertas', decidir: 'Decidir se entra no PCA', sem: 'Sem itens', pronto: 'Pronto' };
+const semParen = s => s.replace(/\s*\(.*\)/, '');
+function pncpCard() {
+  const c = PNCP.conferir(ITEMS), t = c.tot;
+  const cnt = { pend: t.pend, alerta: t.comAlerta, decidir: t.decidir, sem: t.semItens, pronto: t.prontos - t.comAlerta };
+  if (!PF.campo && !cnt[PF.sit]) PF.sit = Object.keys(cnt).find(k => cnt[k]) || 'pend';
+  const k = (key, txt) => `<button class="pk-k ${key}" data-pf="${key}" aria-pressed="${!PF.campo && PF.sit === key}"><b class="num">${cnt[key]}</b><span>${txt}</span></button>`;
+  const chips = (m, cls) => Object.entries(m).sort((a, b) => b[1] - a[1]).map(([nome, n]) => `<button class="pchip ${cls}" data-pc="${esc(nome)}" aria-pressed="${PF.campo === nome}">${n} · ${esc(nome)}</button>`).join('');
+  const rows = c.rows.filter(r => PF.campo ? [...r.falta, ...r.alerta].some(x => semParen(x) === PF.campo) : r.sit === PF_SIT[PF.sit]);
+  const LIM = 60, pct = t.valor ? (t.valorPronto / t.valor * 100).toFixed(1).replace('.', ',') : '0';
+  return `<div class="card pncp"><div class="pn-top"><div><h3 style="margin:0">Pronto para o PNCP?</h3>
+    <div class="muted" style="font-size:12px;margin-top:4px">${t.prontos} de ${t.linhas} itens têm os campos obrigatórios da API do PNCP (${pct}% do valor do plano). Confere todos os lançamentos, qualquer status.</div></div>
+    <button class="btn s" data-act="dlpncp">Baixar pendências (CSV)</button></div>
+   <div class="pn-k">${k('pend', 'itens faltando campo obrigatório')}${k('alerta', 'itens prontos, com alertas')}${k('pronto', 'itens prontos, sem alertas')}${k('decidir', 'lançamentos a decidir se entram')}${k('sem', 'lançamentos sem itens')}</div>
+   ${Object.keys(c.porCampo).length || Object.keys(c.porAlerta).length ? `<div class="pn-chips">${chips(c.porCampo, 'falta')}${chips(c.porAlerta, 'alerta')}</div>` : ''}
+   <div class="pn-list">${rows.slice(0, LIM).map(r => `<button class="pn-row" data-open="${esc(r.id)}" title="Abrir o lançamento para corrigir">
+     <span class="mono muted">${r.pid !== '' ? esc(r.pid) : '—'}${r.n ? ' · item ' + r.n : ''}</span>
+     <span><b>${esc(r.acao || '(sem nome)')}</b> <span class="muted">· ${esc(r.uni)}</span>
+       ${r.sit === 'Sem itens' || r.sit === 'Decidir se entra no PCA' ? `<span class="pn-d">${esc(r.q || 'Lançamento sem itens: abra e adicione os itens.')}</span>` : ''}
+       ${r.falta.length && r.n ? `<span class="pn-d bad">Falta: ${esc(r.falta.join(', '))}</span>` : ''}
+       ${r.alerta.length ? `<span class="pn-d muted">Revisar: ${esc(r.alerta.join('; '))}</span>` : ''}</span>
+     <span class="num">${money(r.valor)}</span></button>`).join('') || '<div class="muted" style="padding:12px">Nada nesta lista.</div>'}
+   ${rows.length > LIM ? `<div class="muted" style="padding:8px 4px;font-size:12px">Mostrando ${LIM} de ${rows.length}, os de maior valor. A lista completa está no CSV.</div>` : ''}</div></div>`;
+}
+actions.dlpncp = () => download(`conferencia-pncp-${PNCP.ANO}.csv`, '\ufeff' + PNCP.csv(PNCP.conferir(ITEMS).rows), 'text/csv;charset=utf-8');
+
 function toast(t, undo) { // com undo, mostra o botão Desfazer por 12 s (pausa com o mouse em cima)
   const m = $('#msg'); m.textContent = t; toast.undo = undo || null; toast.ms = undo ? 12000 : 3200;
   if (undo) { const b = document.createElement('button'); b.className = 'btn s'; b.dataset.undo = ''; b.textContent = 'Desfazer'; m.append(' ', b); }
@@ -478,6 +518,9 @@ $('#main').addEventListener('click', e => {
   const th = e.target.closest('th[data-s]'); if (th) { const k = th.dataset.s; if (F.sort === k) F.dir *= -1; else { F.sort = k; F.dir = k === 'valor' || k === 'cob' ? -1 : 1; } return renderItens(); }
   const b = e.target.closest('[data-act]'); if (b) return actions[b.dataset.act]?.(b);
   const del = e.target.closest('[data-del]'); if (del) return delItems([del.dataset.del]);
+  const pf = e.target.closest('[data-pf]'); if (pf) { PF = { sit: pf.dataset.pf, campo: '' }; return renderPCA(); }
+  const pc = e.target.closest('[data-pc]'); if (pc) { PF = { sit: PF.sit, campo: PF.campo === pc.dataset.pc ? '' : pc.dataset.pc }; return renderPCA(); }
+  const op = e.target.closest('[data-open]'); if (op) return openDrawer(op.dataset.open);
   const ck = e.target.closest('.ck'); if (ck) { if (e.target.tagName !== 'INPUT') ck.querySelector('input')?.click(); return; } // clicar na célula marca, sem abrir a gaveta
   const tr = e.target.closest('tr[data-id]'); if (tr) openDrawer(tr.dataset.id);
 });

@@ -16,7 +16,9 @@ acesse pelo IP do computador que roda o servidor.
 - **Painel interativo**: calculado sempre a partir dos lançamentos. Clicar em KPI, natureza, unidade, mês ou grupo filtra a tela seguinte.
 - **PCA consolidado**: alertas de pendência, prévia e download do CSV no layout do TCE-SP (20 colunas, `;`, UTF-8 com BOM). Respeita os filtros do painel.
 - **Backup**: exportar/restaurar JSON na tela PCA consolidado.
-- **Conferência PNCP**: `npm run conferir-pncp` confere os campos obrigatórios do PNCP (API de Plano de Contratações) em cada item e gera `data/conferencia-pncp.csv` com o que falta por lançamento. Lê `data/state.json` (ou o seed); aceita também um backup: `npm run conferir-pncp -- backup.json`.
+- **Categoria PNCP**: cada item tem as 8 categorias do PNCP (Material, Serviço, Obra, Serviços de Engenharia, Soluções de TIC, Locação de Imóveis, Alienação/Concessão/Permissão, Obras e Serviços de Engenharia). Vazio = automática (obra → 8, CATMAT → 1, CATSER → 2); auxílio-alimentação e aquisição de imóveis não têm automática. A coluna "Categoria do Item" do CSV usa essa categoria.
+- **Pronto para o PNCP?** (tela PCA consolidado): mostra quantos itens têm os campos obrigatórios do PNCP, o que falta, os lançamentos sem itens e os a decidir; clicar abre o lançamento. Cada item mostra na gaveta o que falta. Botão para baixar as pendências em CSV.
+- **Conferência PNCP pelo Terminal**: `npm run conferir-pncp` confere os campos obrigatórios do PNCP (API de Plano de Contratações) em cada item e gera `data/conferencia-pncp.csv` com o que falta por lançamento. Lê `data/state.json` (ou o seed); aceita também um backup: `npm run conferir-pncp -- backup.json`.
 
 ## Estrutura
 - `server.js` – servidor HTTP, persistência e proxy do catálogo.
@@ -24,7 +26,8 @@ acesse pelo IP do computador que roda o servidor.
 - `data/seed.json` – dados iniciais (197 lançamentos, R$ 35.240.000). `data/state.json` é criado ao salvar (apague para voltar ao seed).
 - `data/cache-*.json` – cópia local do catálogo (validade 30 dias).
 - `test/` – `npm test` roda o servidor contra uma API falsa do catálogo.
-- `tools/conferir-pncp.js` – conferência dos campos obrigatórios do PNCP.
+- `public/pncp.js` – regras do PNCP (categorias e campos obrigatórios), usadas pela interface e pelo script.
+- `tools/conferir-pncp.js` – conferência dos campos obrigatórios do PNCP pelo Terminal.
 
 ## Como o catálogo funciona
 O servidor consulta `https://dadosabertos.compras.gov.br` (variável `CATALOGO_URL` muda a origem). Ele existe
