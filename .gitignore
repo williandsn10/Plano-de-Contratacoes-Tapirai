@@ -2,3 +2,4 @@ node_modules/
 data/state.json
 data/state.json.tmp
 data/cache-*.json
+data/conferencia-*.csv

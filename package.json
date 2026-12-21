@@ -3,6 +3,6 @@
   "version": "1.0.0",
   "description": "Mesa do PCA 2027 - Prefeitura de Tapirai (lancamentos, painel e catalogo compras.gov.br)",
   "private": true,
-  "scripts": { "start": "node server.js", "test": "node test/run.js" },
+  "scripts": { "start": "node server.js", "test": "node test/run.js", "conferir-pncp": "node tools/conferir-pncp.js" },
   "engines": { "node": ">=18" }
 }

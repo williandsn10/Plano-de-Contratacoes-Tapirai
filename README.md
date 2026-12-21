@@ -16,6 +16,7 @@ acesse pelo IP do computador que roda o servidor.
 - **Painel interativo**: calculado sempre a partir dos lançamentos. Clicar em KPI, natureza, unidade, mês ou grupo filtra a tela seguinte.
 - **PCA consolidado**: alertas de pendência, prévia e download do CSV no layout do TCE-SP (20 colunas, `;`, UTF-8 com BOM). Respeita os filtros do painel.
 - **Backup**: exportar/restaurar JSON na tela PCA consolidado.
+- **Conferência PNCP**: `npm run conferir-pncp` confere os campos obrigatórios do PNCP (API de Plano de Contratações) em cada item e gera `data/conferencia-pncp.csv` com o que falta por lançamento. Lê `data/state.json` (ou o seed); aceita também um backup: `npm run conferir-pncp -- backup.json`.
 
 ## Estrutura
 - `server.js` – servidor HTTP, persistência e proxy do catálogo.
@@ -23,6 +24,7 @@ acesse pelo IP do computador que roda o servidor.
 - `data/seed.json` – dados iniciais (197 lançamentos, R$ 35.240.000). `data/state.json` é criado ao salvar (apague para voltar ao seed).
 - `data/cache-*.json` – cópia local do catálogo (validade 30 dias).
 - `test/` – `npm test` roda o servidor contra uma API falsa do catálogo.
+- `tools/conferir-pncp.js` – conferência dos campos obrigatórios do PNCP.
 
 ## Como o catálogo funciona
 O servidor consulta `https://dadosabertos.compras.gov.br` (variável `CATALOGO_URL` muda a origem). Ele existe
